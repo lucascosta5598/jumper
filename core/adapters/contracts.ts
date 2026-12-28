@@ -1,0 +1,7 @@
+import type { Campaign, ContentItem, HealthResult, Product } from '../domain/types';
+export interface MarketplaceAdapter { readonly id:string; connect():Promise<void>; healthCheck():Promise<HealthResult>; searchProducts(query:string):Promise<Product[]>; createAffiliateLink?(externalId:string):Promise<{url:string;expiresAt:string|null}> }
+export interface ContentAdapter { readonly id:string; healthCheck():Promise<HealthResult>; generate(input:{product:Product;campaign:Campaign;template:string}):Promise<Omit<ContentItem,'id'|'createdAt'|'updatedAt'|'version'|'status'>> }
+export interface VoiceAdapter { readonly id:string; healthCheck():Promise<HealthResult>; synthesize(input:{text:string;voice:string;language:string}):Promise<{filePath:string;durationMs:number;cost:number}> }
+export interface VideoAdapter { readonly id:string; healthCheck():Promise<HealthResult>; compose(input:{content:ContentItem;assets:string[]}):Promise<{filePath:string;durationMs:number;cost:number}> }
+export interface DistributionAdapter { readonly id:string; capabilities:ReadonlyArray<'export'|'draft'|'publish'|'schedule'|'analytics'>; healthCheck():Promise<HealthResult>; distribute(input:{content:ContentItem;scheduledAt?:string}):Promise<{externalId?:string;exportPath?:string;status:string}> }
+export interface CredentialVault { set(profileId:string,key:string,value:string):Promise<void>; get(profileId:string,key:string):Promise<string|null>; delete(profileId:string,key:string):Promise<void> }
