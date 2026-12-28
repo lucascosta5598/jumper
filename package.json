@@ -1,0 +1,91 @@
+{
+  "name": "jumper",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Jumper — operações assistidas de marketing de afiliados",
+  "author": {
+    "name": "Jumper"
+  },
+  "copyright": "Copyright © 2026 Jumper",
+  "main": "dist-electron/main/index.cjs",
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently -k \"vite --configLoader runner\" \"wait-on http://localhost:5173 && cross-env VITE_DEV_SERVER_URL=http://localhost:5173 electron .\"",
+    "build": "tsc -b && vite build --configLoader runner && electron-vite build",
+    "start": "electron .",
+    "test": "vitest run --configLoader runner",
+    "test:watch": "vitest --configLoader runner",
+    "typecheck": "tsc -b",
+    "db:generate": "drizzle-kit generate",
+    "pack:win": "npm run build && electron-builder --win nsis",
+    "lint": "eslint . --max-warnings=0"
+  },
+  "dependencies": {
+    "@libsql/client": "^0.15.15",
+    "drizzle-orm": "^0.45.2",
+    "libsql": "0.5.29",
+    "lucide-react": "^0.468.0",
+    "react": "^19.1.1",
+    "react-dom": "^19.1.1",
+    "zod": "^4.1.5"
+  },
+  "devDependencies": {
+    "@electron-toolkit/preload": "^3.0.2",
+    "@eslint/js": "^9.34.0",
+    "@types/node": "^24.3.0",
+    "@types/react": "^19.1.12",
+    "@types/react-dom": "^19.1.9",
+    "@vitejs/plugin-react": "^5.0.2",
+    "concurrently": "^9.2.1",
+    "cross-env": "^10.0.0",
+    "drizzle-kit": "^0.31.4",
+    "electron": "37.4.0",
+    "electron-builder": "^26.0.12",
+    "electron-vite": "^4.0.0",
+    "eslint": "^9.34.0",
+    "typescript": "^5.9.2",
+    "typescript-eslint": "^8.41.0",
+    "vite": "^7.1.3",
+    "vitest": "^3.2.4",
+    "wait-on": "^8.0.4"
+  },
+  "build": {
+    "appId": "br.com.jumper.desktop",
+    "productName": "Jumper",
+    "asar": true,
+    "files": [
+      "dist/**",
+      "dist-electron/**",
+      "package.json"
+    ],
+    "protocols": [
+      {
+        "name": "Jumper Tracking",
+        "schemes": [
+          "jumper"
+        ]
+      }
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "win": {
+      "icon": "build/icon.svg",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    },
+    "artifactName": "Jumper-Setup-${version}-${arch}.${ext}"
+  }
+}
