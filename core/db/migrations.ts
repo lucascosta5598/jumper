@@ -1,0 +1,131 @@
+import type{Client}from'@libsql/client';
+export interface Migration{id:number;name:string;statements:string[]}
+export const migrations:Migration[]=[{id:1,name:'initial_schema',statements:[
+`CREATE TABLE IF NOT EXISTS profiles(id TEXT PRIMARY KEY,name TEXT NOT NULL,country TEXT NOT NULL,language TEXT NOT NULL,currency TEXT NOT NULL,timezone TEXT NOT NULL,mode TEXT NOT NULL,created_at TEXT NOT NULL)`,
+`CREATE TABLE IF NOT EXISTS products(id TEXT PRIMARY KEY,marketplace TEXT NOT NULL,external_id TEXT,title TEXT NOT NULL,category TEXT NOT NULL,seller TEXT,product_url TEXT NOT NULL,image_urls TEXT NOT NULL,rating REAL,rating_count INTEGER,sold_count INTEGER,price REAL,original_price REAL,currency TEXT NOT NULL,commission REAL,commission_rate REAL,status TEXT NOT NULL,score REAL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)`,
+`CREATE UNIQUE INDEX IF NOT EXISTS products_marketplace_external_id ON products(marketplace,external_id) WHERE external_id IS NOT NULL`,
+`CREATE TABLE IF NOT EXISTS offers(id TEXT PRIMARY KEY,product_id TEXT NOT NULL REFERENCES products(id) ON DELETE CASCADE,price REAL,original_price REAL,stock INTEGER,commission REAL,commission_rate REAL,status TEXT NOT NULL,captured_at TEXT NOT NULL)`,
+`CREATE INDEX IF NOT EXISTS offers_product_captured_at ON offers(product_id,captured_at DESC)`,
+`CREATE TABLE IF NOT EXISTS campaigns(id TEXT PRIMARY KEY,name TEXT NOT NULL,status TEXT NOT NULL,objective TEXT NOT NULL,channels TEXT NOT NULL,approval_mode TEXT NOT NULL,content_budget REAL NOT NULL,generation_budget REAL NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)`,
+`CREATE TABLE IF NOT EXISTS contents(id TEXT PRIMARY KEY,campaign_id TEXT NOT NULL REFERENCES campaigns(id),product_id TEXT NOT NULL REFERENCES products(id),template TEXT NOT NULL,hook TEXT NOT NULL,script TEXT NOT NULL,caption TEXT NOT NULL,cta TEXT NOT NULL,disclosure TEXT NOT NULL,version INTEGER NOT NULL,status TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)`,
+`CREATE INDEX IF NOT EXISTS contents_status_created_at ON contents(status,created_at DESC)`,
+`CREATE TABLE IF NOT EXISTS tracking_links(id TEXT PRIMARY KEY,slug TEXT NOT NULL UNIQUE,campaign_id TEXT NOT NULL REFERENCES campaigns(id),product_id TEXT NOT NULL REFERENCES products(id),content_id TEXT REFERENCES contents(id),channel TEXT NOT NULL,destination_url TEXT NOT NULL,created_at TEXT NOT NULL,expires_at TEXT)`,
+`CREATE TABLE IF NOT EXISTS clicks(id TEXT PRIMARY KEY,link_id TEXT NOT NULL REFERENCES tracking_links(id),visitor_hash TEXT NOT NULL,is_bot INTEGER NOT NULL,occurred_at TEXT NOT NULL)`,
+`CREATE INDEX IF NOT EXISTS clicks_link_occurred_at ON clicks(link_id,occurred_at DESC)`,
+`CREATE TABLE IF NOT EXISTS financial_events(id TEXT PRIMARY KEY,kind TEXT NOT NULL,amount REAL NOT NULL,currency TEXT NOT NULL,campaign_id TEXT REFERENCES campaigns(id),occurred_at TEXT NOT NULL)`,
+`CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,type TEXT NOT NULL,payload TEXT NOT NULL,status TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,run_at TEXT NOT NULL,last_error TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)`,
+`CREATE INDEX IF NOT EXISTS jobs_status_run_at ON jobs(status,run_at)`,
+`CREATE TABLE IF NOT EXISTS audit_logs(id TEXT PRIMARY KEY,action TEXT NOT NULL,entity_type TEXT NOT NULL,entity_id TEXT,actor_id TEXT,metadata TEXT NOT NULL,created_at TEXT NOT NULL)`,
+`CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL,updated_at TEXT NOT NULL)`
+]},{id:2,name:'profiles_credentials_integrations',statements:[
+`ALTER TABLE profiles ADD COLUMN is_active INTEGER NOT NULL DEFAULT 0`,
+`ALTER TABLE profiles ADD COLUMN updated_at TEXT`,
+`UPDATE profiles SET updated_at=created_at WHERE updated_at IS NULL`,
+`CREATE UNIQUE INDEX IF NOT EXISTS profiles_single_active ON profiles(is_active) WHERE is_active=1`,
+`CREATE TABLE IF NOT EXISTS profile_settings(profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,key TEXT NOT NULL,value TEXT NOT NULL,updated_at TEXT NOT NULL,PRIMARY KEY(profile_id,key))`,
+`CREATE TABLE IF NOT EXISTS credential_references(id TEXT PRIMARY KEY,profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,integration TEXT NOT NULL,key_name TEXT NOT NULL,storage_ref TEXT NOT NULL,status TEXT NOT NULL,scopes TEXT NOT NULL,expires_at TEXT,last_validated_at TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,UNIQUE(profile_id,integration,key_name))`,
+`CREATE INDEX IF NOT EXISTS credential_references_profile ON credential_references(profile_id,integration)`,
+`CREATE TABLE IF NOT EXISTS integration_states(id TEXT PRIMARY KEY,profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,integration TEXT NOT NULL,enabled INTEGER NOT NULL DEFAULT 0,mode TEXT NOT NULL,status TEXT NOT NULL,capabilities TEXT NOT NULL,last_health_at TEXT,last_error TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,UNIQUE(profile_id,integration))`,
+`CREATE INDEX IF NOT EXISTS integration_states_profile ON integration_states(profile_id)`
+ ]},{id:3,name:'product_offer_operational_fields',statements:[
+`ALTER TABLE products ADD COLUMN description TEXT`,
+`ALTER TABLE products ADD COLUMN brand TEXT`,
+`ALTER TABLE products ADD COLUMN video_urls TEXT NOT NULL DEFAULT '[]'`,
+`ALTER TABLE products ADD COLUMN stock INTEGER`,
+`ALTER TABLE products ADD COLUMN shipping TEXT`,
+`ALTER TABLE products ADD COLUMN source TEXT NOT NULL DEFAULT 'legacy'`,
+`ALTER TABLE products ADD COLUMN data_quality REAL NOT NULL DEFAULT 0`,
+`ALTER TABLE products ADD COLUMN last_checked_at TEXT`,
+`ALTER TABLE offers ADD COLUMN discount REAL`,
+`ALTER TABLE offers ADD COLUMN shipping TEXT`,
+`ALTER TABLE offers ADD COLUMN seller TEXT`,
+`ALTER TABLE offers ADD COLUMN valid_from TEXT`,
+`ALTER TABLE offers ADD COLUMN valid_until TEXT`
+]},{id:4,name:'profile_isolation_and_miner',statements:[
+`ALTER TABLE products ADD COLUMN profile_id TEXT NOT NULL DEFAULT 'legacy'`,
+`ALTER TABLE campaigns ADD COLUMN profile_id TEXT NOT NULL DEFAULT 'legacy'`,
+`ALTER TABLE financial_events ADD COLUMN profile_id TEXT NOT NULL DEFAULT 'legacy'`,
+`UPDATE products SET profile_id=COALESCE((SELECT id FROM profiles WHERE is_active=1 LIMIT 1),(SELECT id FROM profiles LIMIT 1),'legacy') WHERE profile_id='legacy'`,
+`UPDATE campaigns SET profile_id=COALESCE((SELECT id FROM profiles WHERE is_active=1 LIMIT 1),(SELECT id FROM profiles LIMIT 1),'legacy') WHERE profile_id='legacy'`,
+`UPDATE financial_events SET profile_id=COALESCE((SELECT id FROM profiles WHERE is_active=1 LIMIT 1),(SELECT id FROM profiles LIMIT 1),'legacy') WHERE profile_id='legacy'`,
+`DROP INDEX IF EXISTS products_marketplace_external_id`,
+`CREATE UNIQUE INDEX IF NOT EXISTS products_profile_marketplace_external_id ON products(profile_id,marketplace,external_id) WHERE external_id IS NOT NULL`,
+`CREATE INDEX IF NOT EXISTS products_profile_updated_at ON products(profile_id,updated_at DESC)`,
+`CREATE INDEX IF NOT EXISTS campaigns_profile_updated_at ON campaigns(profile_id,updated_at DESC)`,
+`CREATE INDEX IF NOT EXISTS financial_events_profile_occurred_at ON financial_events(profile_id,occurred_at DESC)`,
+`CREATE TABLE IF NOT EXISTS miner_rules(id TEXT PRIMARY KEY,profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,marketplace TEXT NOT NULL,name TEXT NOT NULL,query TEXT NOT NULL,enabled INTEGER NOT NULL,min_score REAL NOT NULL,min_commission_rate REAL,min_rating REAL,min_sold_count INTEGER,max_price REAL,required_stock INTEGER NOT NULL,auto_approve INTEGER NOT NULL,max_results INTEGER NOT NULL,last_run_at TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)`,
+`CREATE INDEX IF NOT EXISTS miner_rules_profile ON miner_rules(profile_id,enabled,updated_at DESC)`,
+`CREATE TABLE IF NOT EXISTS miner_runs(id TEXT PRIMARY KEY,rule_id TEXT NOT NULL REFERENCES miner_rules(id) ON DELETE CASCADE,profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,status TEXT NOT NULL,started_at TEXT NOT NULL,completed_at TEXT,found INTEGER NOT NULL DEFAULT 0,accepted INTEGER NOT NULL DEFAULT 0,rejected INTEGER NOT NULL DEFAULT 0,error TEXT,summary TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)`,
+`CREATE INDEX IF NOT EXISTS miner_runs_profile_started ON miner_runs(profile_id,started_at DESC)`,
+`CREATE TABLE IF NOT EXISTS miner_run_items(id TEXT PRIMARY KEY,run_id TEXT NOT NULL REFERENCES miner_runs(id) ON DELETE CASCADE,product_id TEXT REFERENCES products(id) ON DELETE SET NULL,decision TEXT NOT NULL,reasons TEXT NOT NULL,score REAL,created_at TEXT NOT NULL)`,
+`CREATE INDEX IF NOT EXISTS miner_run_items_run ON miner_run_items(run_id,created_at)`
+]},{id:5,name:'affiliate_link_engine',statements:[
+`ALTER TABLE tracking_links ADD COLUMN profile_id TEXT NOT NULL DEFAULT 'legacy'`,
+`ALTER TABLE tracking_links ADD COLUMN provider TEXT NOT NULL DEFAULT 'local'`,
+`ALTER TABLE tracking_links ADD COLUMN label TEXT`,
+`ALTER TABLE tracking_links ADD COLUMN origin_url TEXT`,
+`ALTER TABLE tracking_links ADD COLUMN sub_ids TEXT NOT NULL DEFAULT '[]'`,
+`ALTER TABLE tracking_links ADD COLUMN status TEXT NOT NULL DEFAULT 'ACTIVE'`,
+`ALTER TABLE tracking_links ADD COLUMN updated_at TEXT`,
+`ALTER TABLE clicks ADD COLUMN referrer_host TEXT`,
+`UPDATE tracking_links SET profile_id=COALESCE((SELECT profile_id FROM campaigns WHERE campaigns.id=tracking_links.campaign_id),(SELECT id FROM profiles WHERE is_active=1 LIMIT 1),'legacy'),updated_at=created_at WHERE profile_id='legacy' OR updated_at IS NULL`,
+`CREATE INDEX IF NOT EXISTS tracking_links_profile_created ON tracking_links(profile_id,created_at DESC)`,
+`CREATE INDEX IF NOT EXISTS tracking_links_profile_status ON tracking_links(profile_id,status)`,
+`CREATE INDEX IF NOT EXISTS clicks_visitor_recent ON clicks(link_id,visitor_hash,occurred_at DESC)`
+]},{id:6,name:'persistent_job_worker',statements:[
+`ALTER TABLE jobs ADD COLUMN profile_id TEXT NOT NULL DEFAULT 'legacy'`,
+`ALTER TABLE jobs ADD COLUMN max_attempts INTEGER NOT NULL DEFAULT 3`,
+`ALTER TABLE jobs ADD COLUMN locked_at TEXT`,
+`ALTER TABLE jobs ADD COLUMN completed_at TEXT`,
+`UPDATE jobs SET profile_id=COALESCE((SELECT id FROM profiles WHERE is_active=1 LIMIT 1),(SELECT id FROM profiles LIMIT 1),'legacy') WHERE profile_id='legacy'`,
+`CREATE INDEX IF NOT EXISTS jobs_profile_status_run_at ON jobs(profile_id,status,run_at)`,
+`CREATE INDEX IF NOT EXISTS jobs_locked_at ON jobs(status,locked_at)`
+]},{id:7,name:'campaign_content_media_distribution',statements:[
+`ALTER TABLE campaigns ADD COLUMN brief TEXT`,
+`ALTER TABLE campaigns ADD COLUMN target_audience TEXT`,
+`ALTER TABLE campaigns ADD COLUMN daily_budget REAL`,
+`ALTER TABLE campaigns ADD COLUMN start_at TEXT`,
+`ALTER TABLE campaigns ADD COLUMN end_at TEXT`,
+`ALTER TABLE contents ADD COLUMN profile_id TEXT NOT NULL DEFAULT 'legacy'`,
+`ALTER TABLE contents ADD COLUMN prompt_version TEXT NOT NULL DEFAULT 'local-v1'`,
+`ALTER TABLE contents ADD COLUMN variant TEXT NOT NULL DEFAULT 'A'`,
+`ALTER TABLE contents ADD COLUMN claims TEXT NOT NULL DEFAULT '[]'`,
+`ALTER TABLE contents ADD COLUMN review_note TEXT`,
+`ALTER TABLE contents ADD COLUMN approved_at TEXT`,
+`ALTER TABLE contents ADD COLUMN error TEXT`,
+`ALTER TABLE contents ADD COLUMN cost REAL NOT NULL DEFAULT 0`,
+`UPDATE contents SET profile_id=COALESCE((SELECT profile_id FROM campaigns WHERE campaigns.id=contents.campaign_id),(SELECT id FROM profiles WHERE is_active=1 LIMIT 1),'legacy') WHERE profile_id='legacy'`,
+`CREATE INDEX IF NOT EXISTS contents_profile_status ON contents(profile_id,status,created_at DESC)`,
+`CREATE TABLE IF NOT EXISTS media_assets(id TEXT PRIMARY KEY,profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,content_id TEXT NOT NULL REFERENCES contents(id) ON DELETE CASCADE,kind TEXT NOT NULL,adapter TEXT NOT NULL,status TEXT NOT NULL,file_path TEXT,mime_type TEXT,duration_ms INTEGER,cost REAL NOT NULL,metadata TEXT NOT NULL,error TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)`,
+`CREATE INDEX IF NOT EXISTS media_assets_content ON media_assets(profile_id,content_id,kind,created_at DESC)`,
+`CREATE TABLE IF NOT EXISTS distribution_records(id TEXT PRIMARY KEY,profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,content_id TEXT NOT NULL REFERENCES contents(id) ON DELETE CASCADE,channel TEXT NOT NULL,adapter TEXT NOT NULL,mode TEXT NOT NULL,status TEXT NOT NULL,external_id TEXT,export_path TEXT,scheduled_at TEXT,published_at TEXT,error TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)`,
+`CREATE INDEX IF NOT EXISTS distribution_profile_status ON distribution_records(profile_id,status,created_at DESC)`
+]},{id:8,name:'financial_events_and_analytics',statements:[
+`ALTER TABLE financial_events ADD COLUMN provider TEXT NOT NULL DEFAULT 'legacy'`,
+`ALTER TABLE financial_events ADD COLUMN external_id TEXT`,
+`ALTER TABLE financial_events ADD COLUMN order_id TEXT`,
+`ALTER TABLE financial_events ADD COLUMN product_id TEXT REFERENCES products(id)`,
+`ALTER TABLE financial_events ADD COLUMN tracking_link_id TEXT REFERENCES tracking_links(id)`,
+`ALTER TABLE financial_events ADD COLUMN status TEXT NOT NULL DEFAULT 'CONFIRMED'`,
+`ALTER TABLE financial_events ADD COLUMN gross_amount REAL`,
+`ALTER TABLE financial_events ADD COLUMN commission_amount REAL`,
+`ALTER TABLE financial_events ADD COLUMN metadata TEXT NOT NULL DEFAULT '{}'`,
+`ALTER TABLE financial_events ADD COLUMN imported_at TEXT`,
+`ALTER TABLE financial_events ADD COLUMN updated_at TEXT`,
+`UPDATE financial_events SET provider='demo',imported_at=occurred_at,updated_at=occurred_at WHERE provider='legacy'`,
+`CREATE UNIQUE INDEX IF NOT EXISTS financial_events_provider_external ON financial_events(profile_id,provider,external_id) WHERE external_id IS NOT NULL`,
+`CREATE INDEX IF NOT EXISTS financial_events_profile_status_date ON financial_events(profile_id,status,occurred_at DESC)`,
+`CREATE INDEX IF NOT EXISTS financial_events_order ON financial_events(profile_id,order_id) WHERE order_id IS NOT NULL`
+]},{id:9,name:'separate_demo_from_operational_data',statements:[
+`ALTER TABLE campaigns ADD COLUMN source TEXT NOT NULL DEFAULT 'manual'`,
+`ALTER TABLE contents ADD COLUMN source TEXT NOT NULL DEFAULT 'manual'`,
+`UPDATE campaigns SET source='demo' WHERE name='Achadinhos para casa' AND objective='Validar conversão com conteúdo assistido'`,
+`UPDATE contents SET source='demo' WHERE campaign_id IN (SELECT id FROM campaigns WHERE source='demo')`,
+`CREATE INDEX IF NOT EXISTS campaigns_profile_source ON campaigns(profile_id,source,updated_at DESC)`,
+`CREATE INDEX IF NOT EXISTS contents_profile_source ON contents(profile_id,source,updated_at DESC)`
+]},{id:10,name:'hide_legacy_demo_products',statements:[
+`UPDATE products SET source='demo' WHERE id IN (SELECT product_id FROM contents WHERE source='demo')`,
+`CREATE INDEX IF NOT EXISTS products_profile_source ON products(profile_id,source,updated_at DESC)`
+]}];
+export async function migrate(client:Client){await client.execute('PRAGMA foreign_keys=ON');await client.execute('PRAGMA journal_mode=WAL');await client.execute('CREATE TABLE IF NOT EXISTS schema_migrations(id INTEGER PRIMARY KEY,name TEXT NOT NULL,applied_at TEXT NOT NULL)');const applied=await client.execute('SELECT id FROM schema_migrations');const ids=new Set(applied.rows.map(r=>Number(r.id)));for(const migration of migrations){if(ids.has(migration.id))continue;await client.batch([...migration.statements.map(sql=>({sql,args:[]})),{sql:'INSERT INTO schema_migrations(id,name,applied_at) VALUES(?,?,?)',args:[migration.id,migration.name,new Date().toISOString()]}],'write')}}
+export async function checkIntegrity(client:Client){const result=await client.execute('PRAGMA integrity_check');const values=result.rows.flatMap(row=>Object.values(row).map(String));return{ok:values.length===1&&values[0]?.toLowerCase()==='ok',details:values}}
