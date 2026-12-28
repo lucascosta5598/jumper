@@ -1,0 +1,21 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { afterEach, describe, expect, it } from 'vitest';
+import { openDatabase } from '../core/db/database';
+import { financialEvents } from '../core/db/schema';
+import { ProfileService } from '../core/services/profile-service';
+import { CampaignService } from '../core/services/campaign-service';
+import { FinancialService } from '../core/services/financial-service';
+
+const dirs:string[]=[];
+afterEach(async()=>{await new Promise(resolve=>setTimeout(resolve,150));for(const dir of dirs.splice(0)){try{fs.rmSync(dir,{recursive:true,force:true})}catch{}}});
+async function fixture(){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'jumper-financial-'));dirs.push(dir);const opened=await openDatabase(path.join(dir,'db.sqlite')),profiles=new ProfileService(opened.db),profile=await profiles.ensureDefault(),campaigns=new CampaignService(opened.db),campaign=await campaigns.create(profile.id,{name:'Financeiro real',objective:'Atribuição',channels:['TikTok'],approvalMode:'ASSISTED',contentBudget:100,generationBudget:20});return{...opened,profiles,profile,campaign,financial:new FinancialService(opened.db)}}
+
+describe('Financeiro e analytics',()=>{
+  it('deduplica eventos externos e atualiza o estado da comissão',async()=>{const f=await fixture(),base={kind:'COMMISSION',amount:12.5,currency:'BRL',campaignId:f.campaign.id,provider:'shopee',externalId:'conversion-1',orderId:'order-1',status:'PENDING',occurredAt:'2026-08-01T12:00:00.000Z'};expect((await f.financial.create(f.profile.id,base)).action).toBe('created');expect((await f.financial.create(f.profile.id,{...base,status:'CONFIRMED',amount:15})).action).toBe('updated');const rows=await f.financial.list(f.profile.id);expect(rows).toHaveLength(1);expect(rows[0]).toMatchObject({status:'CONFIRMED',amount:15,externalId:'conversion-1'});f.client.close()});
+  it('calcula somente comissões confirmadas menos custos confirmados',async()=>{const f=await fixture();await f.financial.create(f.profile.id,{kind:'SALE',amount:100,grossAmount:100,orderId:'o1',occurredAt:new Date().toISOString()});await f.financial.create(f.profile.id,{kind:'COMMISSION',amount:20,orderId:'o1',status:'CONFIRMED',occurredAt:new Date().toISOString()});await f.financial.create(f.profile.id,{kind:'COMMISSION',amount:8,orderId:'o2',status:'PENDING',occurredAt:new Date().toISOString()});await f.financial.create(f.profile.id,{kind:'COST_AI',amount:3,status:'CONFIRMED',occurredAt:new Date().toISOString()});await f.financial.create(f.profile.id,{kind:'COST_VIDEO',amount:5,status:'CANCELLED',occurredAt:new Date().toISOString()});const analytics=await f.financial.analytics(f.profile.id);expect(analytics).toMatchObject({grossSales:100,confirmedCommissions:20,pendingCommissions:8,costs:3,profit:17,orders:1});expect(analytics.trend).toHaveLength(8);f.client.close()});
+  it('importa CSV brasileiro, relata linha inválida e ignora demonstração',async()=>{const f=await fixture();const csv='kind;amount;currency;externalId;orderId;status;occurredAt\nCOMMISSION;12,50;BRL;c1;o1;CONFIRMED;2026-08-10\nCOST_OPERATIONAL;2,50;BRL;c2;;CONFIRMED;2026-08-10\nINVALID;1;BRL;c3;;;2026-08-10';const result=await f.financial.importCsv(f.profile.id,csv);expect(result).toMatchObject({total:3,created:2,updated:0});expect(result.failed).toHaveLength(1);await f.db.insert(financialEvents).values({id:randomUUID(),profileId:f.profile.id,kind:'COMMISSION',amount:999,currency:'BRL',campaignId:null,provider:'demo',externalId:null,orderId:null,productId:null,trackingLinkId:null,status:'CONFIRMED',grossAmount:null,commissionAmount:null,metadata:{},importedAt:new Date().toISOString(),occurredAt:new Date().toISOString(),updatedAt:new Date().toISOString()});expect((await f.financial.analytics(f.profile.id)).confirmedCommissions).toBe(12.5);f.client.close()});
+  it('recusa referência pertencente a outro perfil',async()=>{const f=await fixture(),other=await f.profiles.create({name:'Outro',country:'BR',language:'pt-BR',currency:'BRL',timezone:'America/Sao_Paulo',mode:'ASSISTED'});await expect(f.financial.create(other.id,{kind:'COMMISSION',amount:10,campaignId:f.campaign.id,occurredAt:new Date().toISOString()})).rejects.toThrow('Campanha não pertence');f.client.close()});
+});
