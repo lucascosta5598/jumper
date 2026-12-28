@@ -1,0 +1,25 @@
+# Critérios de aceite
+
+- [x] Desktop React/TypeScript/Vite/Electron.
+- [x] Renderer isolado, sandbox, CSP e IPC validado.
+- [x] SQLite/Drizzle, dez migrações e integridade.
+- [x] Perfis, setup e cofre DPAPI.
+- [x] Product, Offer, Miner, Campaign, Link e Content Engines.
+- [x] Shopee oficial: produto, short link e conversões.
+- [x] Fila persistente, retry, dead letter e recuperação.
+- [x] Conteúdo versionado, claims, revisão e auditoria.
+- [x] Voz real por adapter e estado sem credencial.
+- [x] Storyboard/projeto e vídeo WebM 9:16 reais, sem simular MP4.
+- [x] Exportação para quatro canais.
+- [x] Tracking local seguro.
+- [x] Financeiro, CSV e analytics reais.
+- [x] Backup, restauração, logs e health checks.
+- [x] 66 testes e build de produção.
+- [x] NSIS x64 configurado.
+- [x] Adapters oficiais de publicação para TikTok, Instagram e WhatsApp Groups, com fila, status e falha persistida.
+- [ ] Teste vivo de publicação: depende de OAuth, escopos, aprovação e elegibilidade das contas do usuário.
+- [x] Aplicação automática dos limites financeiros antes de chamadas pagas, com limites mensal, por campanha, geração e dia.
+- [ ] Tracking público: depende de domínio/HTTPS.
+- [ ] MP4 opcional: depende de compositor/FFmpeg; o WebM final já é gerado localmente.
+- [ ] Assinatura de código: depende de certificado.
+- [ ] Teste vivo de APIs: depende das credenciais do usuário.
