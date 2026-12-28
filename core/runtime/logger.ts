@@ -1,0 +1,6 @@
+import fs from 'node:fs';import path from 'node:path';
+export interface LogContext{[key:string]:unknown}
+const REDACTED='[REDACTED]';
+const secretPattern=/token|secret|password|authorization|cookie|api.?key|credential/i;
+export function sanitizeForLog(value:unknown,depth=0):unknown{if(depth>5)return'[MAX_DEPTH]';if(value instanceof Error)return{name:value.name,message:value.message,stack:value.stack};if(Array.isArray(value))return value.map(v=>sanitizeForLog(v,depth+1));if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value as Record<string,unknown>).map(([k,v])=>[k,secretPattern.test(k)?REDACTED:sanitizeForLog(v,depth+1)]));if(typeof value==='string'&&value.length>2000)return`${value.slice(0,2000)}…`;return value}
+export class FileLogger{constructor(private readonly filePath:string){fs.mkdirSync(path.dirname(filePath),{recursive:true})}private write(level:string,message:string,context?:LogContext){const line=JSON.stringify({at:new Date().toISOString(),level,message,context:sanitizeForLog(context??{})});fs.appendFileSync(this.filePath,`${line}\n`,'utf8')}info(message:string,context?:LogContext){this.write('info',message,context)}warn(message:string,context?:LogContext){this.write('warn',message,context)}error(message:string,error?:unknown,context?:LogContext){this.write('error',message,{...context,error:sanitizeForLog(error)})}}

@@ -1,0 +1,2 @@
+import fs from'node:fs';import path from'node:path';
+export class LifecycleMarker{private readonly runningPath:string;constructor(private readonly directory:string){this.runningPath=path.join(directory,'running.lock')}begin(){fs.mkdirSync(this.directory,{recursive:true});const previousCrash=fs.existsSync(this.runningPath);fs.writeFileSync(this.runningPath,JSON.stringify({pid:process.pid,startedAt:new Date().toISOString()}));return{previousCrash}}end(){try{fs.rmSync(this.runningPath,{force:true})}catch{}}}
