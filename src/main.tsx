@@ -1,0 +1,2 @@
+import React from 'react';import{createRoot}from'react-dom/client';import App from './App';import'./styles.css';import'./startup.css';import'./profile-settings.css';import'./setup-wizard.css';import'./product-workspace.css';import'./marketplace-console.css';import'./campaign-workspace.css';import'./financial-console.css';import'./operations-console.css';
+createRoot(document.getElementById('root')!).render(<React.StrictMode><App/></React.StrictMode>);
